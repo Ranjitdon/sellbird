@@ -539,6 +539,8 @@ select.stage-move { width: auto; min-height: 36px; font-size: var(--fs-ui); bord
 .btn-icon { width: 44px; padding: 0; }
 .btn-sm.btn-icon { width: 36px; }
 .btn-group { display: flex; gap: var(--sp-2); margin-top: var(--sp-4); flex-wrap: wrap; }
+.filter-bar { display: flex; gap: var(--sp-2); margin: var(--sp-4) 0; flex-wrap: wrap; }
+.filter-bar .form-input { width: auto; flex: 1 1 220px; max-width: 320px; }
 .icon-btn, .refresh-btn {
   height: 28px; padding: 0 10px; border: none; border-radius: var(--r-sm); cursor: pointer;
   font: 500 var(--fs-caption)/1 var(--sans); color: var(--text-2);

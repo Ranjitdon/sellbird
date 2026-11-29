@@ -1044,6 +1044,28 @@ async def get_company_contacts(company_id: str):
     return rows
 
 
+@app.post("/api/companies/approve")
+async def set_companies_approved(request: Request):
+    """Mark (or unmark) companies as approved to proceed: only approved
+    companies are worked by contact-finding (Scout)."""
+    try:
+        body = await request.json()
+        approved = bool(body.get("approved"))
+        ids = body.get("ids") or ([body["id"]] if body.get("id") else [])
+        if not ids:
+            return JSONResponse(
+                {"success": False, "message": "no company ids given"}, status_code=400
+            )
+
+        state = _state()
+        await state.init_db()
+        changed = await state.set_companies_approved(ids, approved)
+        return {"success": True, "changed": changed, "approved": approved}
+    except Exception as e:
+        logger.exception("set_companies_approved failed")
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
 # ── Feedback ──
 
 

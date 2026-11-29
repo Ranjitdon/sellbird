@@ -42,6 +42,36 @@ async def test_company_exists(state):
 
 
 @pytest.mark.asyncio
+async def test_set_companies_approved_marks_and_unmarks(state):
+    a = await state.add_company(Company(name="A", domain="a.example"))
+    b = await state.add_company(Company(name="B", domain="b.example"))
+
+    changed = await state.set_companies_approved([a, b], True)
+    assert changed == 2
+    assert (await state.get_company(a)).id == a  # sanity: both still readable
+
+    changed = await state.set_companies_approved([a], False)
+    assert changed == 1
+
+
+@pytest.mark.asyncio
+async def test_set_companies_approved_empty_list_is_a_noop(state):
+    assert await state.set_companies_approved([], True) == 0
+
+
+@pytest.mark.asyncio
+async def test_companies_needing_prospects_only_returns_approved(state):
+    approved = await state.add_company(Company(name="Approved", domain="approved.example"))
+    not_approved = await state.add_company(Company(name="Unapproved", domain="unapproved.example"))
+    await state.set_companies_approved([approved], True)
+
+    rows = await state.companies_needing_prospects(limit=10)
+    ids = {r["id"] for r in rows}
+    assert approved in ids
+    assert not_approved not in ids
+
+
+@pytest.mark.asyncio
 async def test_add_and_get_prospect(state):
     p = Prospect(
         first_name="Jane", last_name="Doe", email="jane@acme.com",

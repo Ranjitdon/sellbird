@@ -1143,6 +1143,64 @@ def cmd_import(args):
     print("  Nobody was emailed. They are in People with the source \"import\".\n")
 
 
+def cmd_sync_scraper_db(args):
+    """Pull companies + contacts from the operator's own read-only database.
+
+    Defaults to data/resale_domains.txt when present and neither
+    --domains-file nor --all-companies was passed: the operator has settled
+    on importing only that curated list, so that's the sync's default scope
+    until told otherwise, not something to ask about on every run.
+    """
+    from pathlib import Path
+
+    from sellbird.config import load_env
+    from sellbird.integrations import scraper_db
+    from sellbird.paths import PROJECT_ROOT
+    from sellbird.state import StateManager
+
+    domains_file = args.domains_file
+    used_default = False
+    if not domains_file and not args.all_companies:
+        default_path = PROJECT_ROOT / "data" / "resale_domains.txt"
+        if default_path.is_file():
+            domains_file = str(default_path)
+            used_default = True
+
+    domains = None
+    if domains_file:
+        path = Path(domains_file).expanduser()
+        if not path.is_file():
+            print(f"\n  No such file: {path}\n")
+            sys.exit(1)
+        domains = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if used_default:
+            print(f"\n  Scoped to {path} ({len(domains)} domains) — the default since no "
+                  "--domains-file or --all-companies was given.")
+
+    async def _run():
+        load_env()  # populates os.environ, including SCRAPER_DB_URL
+        state = StateManager()
+        await state.init_db()
+        return await scraper_db.sync(state, country=args.country or None,
+                                     pipeline_origin=args.pipeline_origin or None,
+                                     domains=domains)
+
+    try:
+        counts = asyncio.run(_run())
+    except (ValueError, RuntimeError) as exc:
+        print(f"\n  {exc}\n")
+        sys.exit(1)
+
+    print(f"\n  Companies: {counts['companies_seen']} seen, "
+          f"{counts['companies_added']} added or already known.")
+    print(f"  Contacts:  {counts['contacts_seen']} seen, "
+          f"{counts['contacts_added']} added, "
+          f"{counts['contacts_already_here']} already in People, "
+          f"{counts['contacts_blocked']} on the never-email list.")
+    print("  Nobody was emailed. New contacts are in People with the source "
+          "\"import\", email status \"guess\" until verified.\n")
+
+
 def cmd_suppressions(args):
     """See, add or remove suppressed addresses and domains. Removing is yours alone."""
     from sellbird.state import StateManager
@@ -1542,6 +1600,21 @@ def main():
                      help="Skip checking each address; every one stays a guess and is never sent to")
     sub.add_argument("--dry-run", action="store_true", help="Count what would be added; change nothing")
     sub.set_defaults(func=cmd_import)
+
+    sub = subparsers.add_parser(
+        "sync-scraper-db",
+        help="Pull companies + contacts from your own read-only database (SCRAPER_DB_URL in .env); emails nobody")
+    sub.add_argument("--country", default="",
+                     help="Only companies whose location/headquarters mentions this (e.g. Canada)")
+    sub.add_argument("--pipeline-origin", default="",
+                     help="Only companies tagged with this in pipeline_origins (e.g. resale); "
+                          "that field is often empty, so prefer --domains-file for a curated list")
+    sub.add_argument("--domains-file", default="",
+                     help="Only companies whose domain is in this file (one per line, case-insensitive). "
+                          "Defaults to data/resale_domains.txt when that file exists and this is omitted.")
+    sub.add_argument("--all-companies", action="store_true",
+                     help="Ignore data/resale_domains.txt and sync every company (no domain filter)")
+    sub.set_defaults(func=cmd_sync_scraper_db)
 
     sub = subparsers.add_parser("leads", help="Leads that came to you; 'leads add' records one (emails nobody)")
     sub.add_argument("lead_action", nargs="?", default="list", choices=["list", "add"])

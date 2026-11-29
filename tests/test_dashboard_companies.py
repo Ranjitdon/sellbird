@@ -103,3 +103,34 @@ def test_register_export_failure_is_an_error(client, monkeypatch):
         raise RuntimeError("boom")
     monkeypatch.setattr(register, "build_register", broken)
     assert client.get("/api/export/companies.csv").status_code == 500
+
+
+def test_approve_companies_marks_and_shows_up_on_the_list(client):
+    resp = client.post("/api/companies/approve", json={"ids": ["c2", "c3"], "approved": True})
+    assert resp.status_code == 200
+    assert resp.json() == {"success": True, "changed": 2, "approved": True}
+
+    rows = {r["id"]: r for r in client.get("/api/companies").json()}
+    assert rows["c2"]["approved_for_contacts"] == 1
+    assert rows["c3"]["approved_for_contacts"] == 1
+    assert rows["c1"]["approved_for_contacts"] == 0
+
+
+def test_unapprove_a_company(client):
+    client.post("/api/companies/approve", json={"ids": ["c1"], "approved": True})
+    resp = client.post("/api/companies/approve", json={"ids": ["c1"], "approved": False})
+    assert resp.json()["changed"] == 1
+    rows = {r["id"]: r for r in client.get("/api/companies").json()}
+    assert rows["c1"]["approved_for_contacts"] == 0
+
+
+def test_approve_companies_with_no_ids_is_an_error(client):
+    resp = client.post("/api/companies/approve", json={"approved": True})
+    assert resp.status_code == 400
+    assert resp.json()["success"] is False
+
+
+def test_approve_single_company_via_id_field(client):
+    resp = client.post("/api/companies/approve", json={"id": "c1", "approved": True})
+    assert resp.status_code == 200
+    assert resp.json()["changed"] == 1

@@ -1,4 +1,4 @@
-"""The dashboard's frame: six places in a dock, every older tab still
+"""The dashboard's frame: eight places in a dock, every older tab still
 reachable, a layout that reads its own container, and the Calendar route."""
 
 import asyncio
@@ -15,7 +15,9 @@ from tests.test_dashboard_signals import client  # noqa: F401  (fixture)
 from sellbird.state import StateManager
 
 WEB = Path(__file__).resolve().parent.parent / "sellbird" / "web"
-PLACES = ["today", "outbound", "inbound", "people", "calendar", "numbers", "setup"]
+# Companies split off from a pill under People into its own place, so the
+# operator can mark companies to proceed without it crowding the People list.
+PLACES = ["today", "outbound", "inbound", "people", "companies", "calendar", "numbers", "setup"]
 # The fifteen tabs of the sidebar this frame replaced: none may go missing.
 OLD_TABS = ["today", "company", "outbox", "inboxes", "conversations", "signals", "discover",
             "companies", "prospects", "campaigns", "activity", "usage", "controls", "settings", "help"]
@@ -27,13 +29,13 @@ def _screens() -> dict:
     return {m.group(1): m.group(2) for m in re.finditer(r"^\s*(\w+):\s*\{place: '(\w+)'", block, re.M)}
 
 
-def test_the_dock_has_seven_places_and_no_sidebar():
+def test_the_dock_has_eight_places_and_no_sidebar():
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert re.findall(r'class="navitem[^"]*" data-place="(\w+)"', html) == PLACES
     assert "<aside" not in html and 'class="sidebar"' not in html
 
 
-def test_every_old_tab_is_still_a_screen_inside_one_of_the_seven_places():
+def test_every_old_tab_is_still_a_screen_inside_one_of_the_eight_places():
     html = (WEB / "index.html").read_text(encoding="utf-8")
     screens = _screens()
     for tab in OLD_TABS:

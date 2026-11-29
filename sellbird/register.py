@@ -133,6 +133,11 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
         status, why = company_status(c, ps, by_o.get(cid, []), obs, dnc, send_to_risky)
         sector, area = c.get("industry") or "", c.get("location") or ""
         found = f"Found via {c['source']}" if c.get("source") else ""
+        # A company's own notes (e.g. the specific evidence an external
+        # pipeline recorded, via sellbird.integrations.scraper_db) say more
+        # than Sellbird's generic ICP-match reasons below ever could — show
+        # them first when present, rather than only the generic ones.
+        notes = (c.get("notes") or "").strip()
         rows.append({
             # id and fit_reasons are for the dashboard; the CSV leaves them out.
             "id": cid,
@@ -142,7 +147,7 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
             "sector": sector,
             "area": area,
             "fit": fit,
-            "why_selected": "; ".join(x for x in (found, " · ".join(reasons)) if x),
+            "why_selected": "; ".join(x for x in (found, notes, " · ".join(reasons)) if x),
             "status": status,
             "why_not_contacted": why,
             "contacts": _contacts(ps),

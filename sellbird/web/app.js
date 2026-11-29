@@ -561,9 +561,9 @@ const SCREENS = {
   texts:         {place: 'inbound', pill: 'Texts', count: 'nav-texts'},
   mentions:      {place: 'inbound', pill: 'Mentions', count: 'nav-mentions'},
   mentionsetup:  {place: 'inbound', parent: 'mentions'},
-  prospects:     {place: 'people', pill: 'People'},
-  companies:     {place: 'people', pill: 'Companies'},
+  prospects:     {place: 'people'},
   person:        {place: 'people', parent: 'prospects'},
+  companies:     {place: 'companies'},
   calendar:      {place: 'calendar'},
   numbers:       {place: 'numbers', pill: 'Overview'},
   usage:         {place: 'numbers', pill: 'Model usage'},
@@ -2524,6 +2524,24 @@ async function sendingToggle(action) {
 
 const COMPANIES_PER_PAGE = 50;
 let _companiesPage = 0;
+let _companiesView = [];   // _companies after the current filters, most-recently rendered
+const _companiesFilters = {location: '', proceed: ''};
+
+function setCompaniesFilter(key, value) {
+  _companiesFilters[key] = value;
+  renderCompaniesPage(0);
+}
+
+function _filteredCompanies() {
+  const loc = _companiesFilters.location.trim().toLowerCase();
+  const proceed = _companiesFilters.proceed;
+  return _companies.filter(c => {
+    if (loc && !(c.location || '').toLowerCase().includes(loc)) return false;
+    if (proceed === 'yes' && !c.approved_for_contacts) return false;
+    if (proceed === 'no' && c.approved_for_contacts) return false;
+    return true;
+  });
+}
 
 async function loadCompanies() {
   companyDrill = false;
@@ -2542,11 +2560,19 @@ async function loadCompanies() {
 
 function renderCompaniesPage(page) {
   const el = document.getElementById('companies-list');
-  const data = _companies;
+  const data = _filteredCompanies();
+  _companiesView = data;
+  if (!data.length) {
+    el.innerHTML = emptyState(icon('companies'), 'No companies match these filters',
+      'Try a different location, or clear the Proceed filter.');
+    return;
+  }
   const pages = Math.max(1, Math.ceil(data.length / COMPANIES_PER_PAGE));
   _companiesPage = Math.min(Math.max(0, page), pages - 1);
   const start = _companiesPage * COMPANIES_PER_PAGE;
-  let html = '<div class="table-card"><table class="nowrap"><thead><tr><th>Company</th>' +
+  let html = '<div class="table-card"><table class="nowrap"><thead><tr>' +
+    '<th title="Only approved companies are worked by contact-finding">Proceed</th>' +
+    '<th>Company</th>' +
     '<th title="Company fit, 0-100: sector, decision maker, reachability, buying signal. Hover a score for why.">Fit</th>' +
     '<th title="Hover a status for why the company was or wasn\'t contacted">Status</th>' +
     '<th>Industry</th><th>Location</th><th class="num">Contacts</th><th>Added</th></tr></thead><tbody>';
@@ -2558,6 +2584,8 @@ function renderCompaniesPage(page) {
         escHtml(c.domain || website.replace(/^https?:\/\//i, '')) + '</a>'
       : escHtml(c.domain);
     html += '<tr class="rowlink">' +
+      '<td onclick="event.stopPropagation()"><input type="checkbox" ' + (c.approved_for_contacts ? 'checked ' : '') +
+        'title="Proceed to contact-finding" onchange="toggleCompanyApproved(\'' + c.id + '\', this.checked)"></td>' +
       '<td><div class="cell-stack"><span class="cell-main"><a class="rowmain" href="#companies" onclick="showCompanyContacts(' + i +
         ');return false">' + escHtml(c.name || c.domain || 'Unnamed') + '</a></span>' +
         '<span class="cell-sub">' + domain + '</span></div></td>' +
@@ -2579,6 +2607,22 @@ function renderCompaniesPage(page) {
   el.innerHTML = html + '</tbody></table></div>' +
     '<div class="table-foot">' + (start + 1) + '–' + Math.min(start + COMPANIES_PER_PAGE, data.length) +
     ' of ' + data.length + ' compan' + (data.length === 1 ? 'y' : 'ies') + pager + '</div>';
+}
+
+async function toggleCompanyApproved(id, approved) {
+  const data = await api('/api/companies/approve', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ids: [id], approved: approved}),
+  });
+  if (data && data.success) {
+    const c = _companies.find(c => c.id === id);
+    if (c) c.approved_for_contacts = approved ? 1 : 0;
+    showToast(approved ? 'Marked to proceed.' : 'Removed from the proceed list.', 'success');
+  } else {
+    showToast(failMsg(data, 'Could not update that company.'), 'error');
+    renderCompaniesPage(_companiesPage);  // undo the checkbox's own visual flip
+  }
 }
 
 // Basic facts about one company, above its contacts: where it came from,
@@ -2628,7 +2672,7 @@ function companyInfoCard(company, profile) {
 }
 
 async function showCompanyContacts(index) {
-  const company = _companies[index];
+  const company = _companiesView[index];
   if (!company) return;
   companyDrill = true;
   const el = document.getElementById('companies-list');

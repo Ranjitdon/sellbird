@@ -44,6 +44,11 @@ dev = [
     "pytest>=8.0,<9",
     "pytest-asyncio>=0.23,<1",
 ]
+# Only needed for `sellbird sync-scraper-db` (a custom, operator-configured
+# read-only Postgres/MySQL company source). Not required otherwise.
+scraper-db = [
+    "psycopg[binary]>=3.1,<4",
+]
 
 [project.urls]
 Homepage = "https://github.com/ethanplusai/sellbird"

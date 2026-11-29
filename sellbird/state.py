@@ -679,6 +679,14 @@ MIGRATIONS: list[str] = [
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, approved_at TIMESTAMP, posted_at TIMESTAMP);
     CREATE INDEX IF NOT EXISTS idx_social_posts_status ON social_posts(status, created_at);
     """,
+    # ── v24: mark which companies the operator approved to proceed ──
+    # Discovery/import can bring in far more companies than the operator
+    # wants worked right away. Contact-finding (Scout) only spends search
+    # and verifier credits on companies explicitly marked here; everything
+    # else just sits in the Companies tab until approved.
+    """
+    ALTER TABLE companies ADD COLUMN approved_for_contacts INTEGER DEFAULT 0;
+    """,
 ]
 
 # The deal on a person (set_deal) and the agent's request log.
@@ -2949,6 +2957,11 @@ class StateManager:
         instead of retrying the same top-N-by-created_at companies every
         cycle — a company a team page didn't exist for last time is worth
         another look after ``stale_days``, not a permanent skip.
+
+        Only companies the operator marked ``approved_for_contacts`` are
+        considered — discovery/import can bring in many more companies than
+        anyone wants worked right away, and this is the one query every
+        contact-finding path goes through (see the Companies tab).
         """
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
@@ -2957,6 +2970,7 @@ class StateManager:
                    FROM companies c
                    LEFT JOIN prospects p ON p.company_id = c.id
                    WHERE c.domain != ''
+                     AND c.approved_for_contacts = 1
                      AND (c.prospects_checked_at IS NULL
                           OR c.prospects_checked_at < datetime('now', ?))
                    GROUP BY c.id
@@ -2977,6 +2991,25 @@ class StateManager:
                 (company_id,),
             )
             await db.commit()
+
+    async def set_companies_approved(self, company_ids: list[str], approved: bool) -> int:
+        """Mark (or unmark) companies as approved to proceed to contact-finding.
+
+        Returns how many rows were touched. ``company_ids`` is bound as
+        individual placeholders (never interpolated), same as every other
+        batch update in this file.
+        """
+        if not company_ids:
+            return 0
+        placeholders = ",".join("?" for _ in company_ids)
+        async with self._connect() as db:
+            cursor = await db.execute(
+                f"""UPDATE companies SET approved_for_contacts = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE id IN ({placeholders})""",
+                (int(approved), *company_ids),
+            )
+            await db.commit()
+            return cursor.rowcount
 
     # ── Run log (what ran, when, what it produced and cost) ──
 
