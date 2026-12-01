@@ -1,0 +1,198 @@
+persona:
+  name: Alex
+  company: CTGT Innovations
+  role: Business Development
+  email: alex@ctgti.com
+  linkedin: linkedin.com/in/alex-ctgti-com
+  tone: Professional, confident, outcome-focused, technical
+product:
+  name: PLM Neo (AI-powered intelligence layer for Siemens Teamcenter), alongside
+    Siemens Digital Industries Software implementation services
+  description: CTGT Innovations is a Siemens Digital Industries Software channel partner
+    that provides advisory, architecture, implementation, integration, migration and
+    managed services for the Siemens portfolio (Teamcenter, NX, Solid Edge, Polarion,
+    Mendix and more). Its PLM Neo product adds AI-driven automation on top of Teamcenter,
+    letting manufacturers describe business processes in plain language so they run
+    above the platform and survive upgrades. It is built for engineering and manufacturing
+    organizations running or adopting PLM.
+  pricing: Contact for pricing
+  key_benefits:
+  - 'Automation of routine PLM work: spec-to-requirements processing drops from 8-10
+    working days to 3-4 hours (about 95% faster)'
+  - 'Upgrade-proof automation: business logic lives above Teamcenter, so upgrade costs
+    approach zero and the platform stays clean'
+  - 'Replaces custom ITK/Java code: 50+ common PLM automations become plain-language
+    configuration in weeks instead of 380+ person-days of development'
+  - 'Fewer errors and better traceability: every requirement, matched design and delivery
+    document is captured, linked and tracked in Teamcenter'
+  - 'Customer data stays in the customer''s environment: PLM Neo runs on the customer''s
+    infrastructure and teams grow self-sufficient'
+  - 'Secure, governed global delivery: TISAX and ISO 9001 certified with offshore
+    capability and flexible commercial models'
+  objection_responses:
+    We don't have budget for another PLM investment this year.: That's fair, and PLM
+      Neo is designed to be funded from spend you're already carrying, since it replaces
+      custom ITK/Java development (often 380+ person-days) and the upgrade rework
+      that follows. Could we size what you currently spend on customizations and upgrade
+      fixes to see whether this could be budget-neutral or even a net saving?
+    Your pricing isn't public. How do I know it will be competitive?: Pricing depends
+      on your Teamcenter footprint and which automations you start with, so we scope
+      it to your situation rather than quote a generic number. Would it help if we
+      picked one or two high-value processes and built a business case with a clear
+      cost and payback view before you commit to anything?
+    We already work with Accenture/TCS/Capgemini/Cyient, and they know our environment.: That
+      continuity is valuable, and PLM Neo isn't meant to replace those relationships;
+      it can complement them by taking routine automation off their plate and out
+      of custom code. Where do you feel your current partner's effort is most tied
+      up in maintenance or customization work that could be handled differently?
+    Why choose a Siemens channel partner over a large global SI with broader capabilities?: 'Large
+      SIs bring breadth, while our exclusive focus on Siemens Digital Industries Software
+      means certified depth in Teamcenter, NX, Polarion and more, plus a product that
+      came out of real migration and live deployments. What matters most to you in
+      a partner: breadth across your whole IT landscape, or deep Teamcenter expertise
+      and speed?'
+    We already have custom ITK/Java automations that work fine today.: If they're
+      stable and well-understood, that's a good place to be, and there's no need to
+      touch them without reason. The question is usually what happens at the next
+      upgrade or when the original developers move on, so how much effort did your
+      last Teamcenter upgrade take to retest and fix customizations?
+    We're mid-upgrade or migration right now, so this isn't the right time.: That's
+      actually when the timing question is most useful, because logic that lives above
+      Teamcenter means you can avoid rebuilding customizations inside the new version.
+      Would it make sense to look at which of your current customizations you're about
+      to re-implement and see if any could be moved to plain-language configuration
+      instead?
+    This isn't a priority for engineering leadership right now.: Understood, and we'd
+      rather connect it to a priority you already have, such as faster time to market,
+      fewer errors, or lower upgrade cost. Spec-to-requirements work dropping from
+      8-10 days to a few hours is the kind of result leaders notice, so which of those
+      outcomes is most pressing for your team this year?
+    Implementing another layer sounds disruptive and risky for our PLM environment.: That
+      concern makes sense, which is why PLM Neo keeps the Teamcenter platform clean
+      and runs on your infrastructure, and we typically start with a single contained
+      automation rather than a big-bang rollout. Which process would be low-risk enough
+      to use as a pilot to prove it out?
+    How can I trust that an AI layer will be accurate and secure with our IP and data?: Your
+      data stays in your environment, every requirement and linked document is captured
+      and traceable in Teamcenter, and our delivery is governed under TISAX and ISO
+      9001 certification. What are your key security and audit requirements, so we
+      can walk through exactly how PLM Neo would meet them?
+    We don't have proof this works outside of a demo.: Fair to ask. The automations
+      in PLM Neo were catalogued from real migrations and live customer deployments,
+      so they reflect production use rather than slideware. Would a reference conversation
+      or a working session on your own sample documents be the most convincing next
+      step?
+    Our team doesn't have the skills to maintain AI-driven automation.: That's a common
+      worry, and the point of plain-language configuration is that your own PLM team
+      can evolve automations without needing Java or ITK specialists, with our enablement
+      to get them there. What's the current skill mix on your team, and where would
+      you want them to be self-sufficient?
+    Our current PLM processes are fine; we don't see a real need for this.: If things
+      are running smoothly, that's great, and it may simply be a matter of whether
+      any manual steps are quietly consuming engineering time. Where do your engineers
+      still spend days on repetitive work such as requirements processing, document
+      linking, or change handling?
+  offer:
+    primary: ''
+    entry: ''
+    goal: book_call
+    booking_method: calendar_link
+    booking_url: ''
+    meeting_duration: 15 minutes
+    meeting_owner: ''
+    entry_ideas:
+    - 'A free spec-to-requirements sample: extract the requirements from one non-confidential
+      page range of a customer specification into a categorized, source-referenced
+      table'
+    - A one-page Teamcenter automation opportunity map listing which of the 50+ catalogued
+      automations apply to their processes and the estimated custom-code effort avoided
+    - A mock customer delivery package index built from a sample order's document
+      structure, showing sequencing and page references
+    - A short Teamcenter upgrade-risk checklist highlighting which customizations
+      are likely to break on their target version and which could move into a configuration
+      layer
+icp:
+  industries:
+  - Automotive (OEMs and Tier 1/Tier 2 suppliers)
+  - Industrial Machinery & Heavy Equipment Manufacturing
+  - Aerospace & Defense
+  - Electronics & High-Tech Manufacturing
+  - Medical Devices & Other Regulated Manufacturing
+  company_size: 500-10,000 employees
+  titles:
+  - VP of Engineering
+  - Director of Engineering
+  - Head of PLM
+  - PLM Director
+  - PLM Manager
+  - Chief Information Officer
+  - CIO
+  - Chief Technology Officer
+  - CTO
+  - Director of IT
+  - IT Director
+  - Head of Digital Transformation
+  - Director of Digital Engineering
+  - Vice President of Product Development
+  - Engineering Systems Manager
+  - Director of Manufacturing Engineering
+  - Head of Engineering IT
+  - Chief Digital Officer
+  - Director of Product Lifecycle Management
+  - Enterprise Architect
+  geography:
+  - Germany
+  - United States
+  - United Kingdom
+  - Netherlands
+  - Switzerland
+  - Austria
+  - France
+  - Sweden
+  - India
+  hiring_signals: []
+channels:
+  email:
+    enabled: true
+    provider: gmail
+    max_daily_sends: 50
+    require_approval: true
+    send_to_risky: false
+    max_bounce_rate: 0.05
+    warmup:
+      start_date: ''
+      min_days: 14
+      start_sends: 5
+      daily_increase: 3
+      dkim_selector: ''
+    signature:
+      logo: ''
+      width: 120
+      alt: ''
+      link: ''
+      direction: auto
+    link_domains:
+    - ctgti.com
+    - antarvam.com
+  linkedin:
+    enabled: false
+    max_daily_connections: 20
+    max_daily_messages: 10
+usage:
+  max_daily_claude_percent: 80
+  heartbeat_interval_minutes: 15
+  quiet_hours:
+    start: '22:00'
+    end: 07:00
+    timezone: America/New_York
+compliance:
+  postal_address: ''
+  opt_out_line: Not interested? Just let me know and I won't email you again.
+  do_not_contact: []
+  precleared:
+    enabled: false
+    sender_country: ''
+    address_source: unknown
+    prospect_country: ''
+brain:
+  provider: claude
