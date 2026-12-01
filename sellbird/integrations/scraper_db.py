@@ -11,8 +11,11 @@ database.
 Configure the connection string as ``SCRAPER_DB_URL`` in ``.env``. Safe to
 re-run on a schedule (e.g. daily, once the source refreshes): company and
 contact dedup follow the same rules as every other intake path (domain /
-external_id for companies, email / LinkedIn URL for prospects), so a re-run
-only adds what's new.
+external_id for companies, email / LinkedIn URL / name+company for
+prospects), so a re-run only adds what's new. A contact with no email at
+all (e.g. LinkedIn-only data, no address found yet) is still imported, with
+a blank, unverified email — not every source finds one, and a name with no
+way to reach them yet is still worth having in People.
 """
 
 from __future__ import annotations
@@ -167,7 +170,10 @@ async def sync(state, db_url: str | None = None, country: str | None = None,
             domain_key = (row.get("company_domain") or "").strip().lower()
             reasons_here = reasons_by_domain.get(domain_key, [])
             if reasons_here:
-                notes.append("Why selected: " + " | ".join(reasons_here))
+                # No "Why selected:" label: the dashboard's own column header
+                # already says that, and register.py drops its generic
+                # "Found via scraper_db" prefix whenever this is present.
+                notes.append(" | ".join(reasons_here))
             if row.get("sector"):
                 notes.append(f"Sector: {row['sector']}")
             if row.get("revenue_range"):
@@ -218,31 +224,41 @@ async def sync(state, db_url: str | None = None, country: str | None = None,
         for row in contact_rows:
             counts["contacts_seen"] += 1
             email = (row.get("email") or "").strip().lower()
-            if not email:
-                continue
-            if email in blocked:
-                counts["contacts_blocked"] += 1
-                continue
-            if await state.get_prospect_by_email(email) is not None:
-                counts["contacts_already_here"] += 1
-                continue
-
+            linkedin_url = (row.get("linkedin_url") or "").strip()
             first, last = row.get("first_name") or "", row.get("last_name") or ""
             if not first and not last and row.get("full_name"):
                 first, _, last = row["full_name"].partition(" ")
+            first, last = first.strip(), last.strip()
+
+            # A contact with none of these has nothing to dedup on and
+            # nothing useful to show — not every source finds an email
+            # (e.g. LinkedIn-only contacts), so email is no longer required.
+            if not email and not linkedin_url and not (first and last):
+                continue
+            if email and email in blocked:
+                counts["contacts_blocked"] += 1
+                continue
+
+            info = remote_info.get(row.get("company_id"), {})
+            if await state.prospect_exists(
+                email=email, linkedin_url=linkedin_url,
+                first_name=first, last_name=last, company=info.get("name", ""),
+            ):
+                counts["contacts_already_here"] += 1
+                continue
 
             company_id = remote_to_local.get(row.get("company_id"), "")
-            info = remote_info.get(row.get("company_id"), {})
             provider = (row.get("source_provider") or "").strip()
             prospect = Prospect(
                 company_id=company_id,
-                first_name=first.strip(), last_name=last.strip(),
+                first_name=first, last_name=last,
                 email=email,
                 # Not yet checked by Sellbird's own verifier — stays a
                 # guess (never auto-sent) until a verifier key confirms it.
-                email_status="guess",
+                # Blank when there's no email at all yet (never a guess).
+                email_status="guess" if email else "",
                 phone=row.get("phone") or "",
-                linkedin_url=row.get("linkedin_url") or "",
+                linkedin_url=linkedin_url,
                 title=row.get("title") or "",
                 source=f"{SOURCE}:{provider}" if provider else SOURCE,
                 source_url=info.get("website", ""),

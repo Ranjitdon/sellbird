@@ -116,12 +116,15 @@ async def test_register_keeps_companies_without_contacts_and_is_spreadsheet_safe
 async def test_why_selected_leads_with_the_company_s_own_notes():
     """A company's own notes — e.g. the specific evidence an external
     pipeline recorded — say more than Sellbird's generic ICP-match reasons,
-    so they come first in why_selected rather than being left out."""
+    so they come first in why_selected rather than being left out. The
+    generic "Found via scraper_db" prefix is dropped too: it's the
+    operator's own database, so it tells them nothing new, unlike "Found
+    via osm" or "Found via discover" for every other source."""
     config = SimpleNamespace(
         icp=SimpleNamespace(industries=["forging company"], titles=["Managing Director"], hiring_signals=[]),
         compliance=SimpleNamespace(do_not_contact=[]))
     noted = {**CO, "source": "scraper_db",
-             "notes": "Why selected: the job posting mentions Siemens PLM and NX"}
+             "notes": "the job posting mentions Siemens PLM and NX"}
 
     async def query_db(sql, params=()):
         if "FROM companies" in sql:
@@ -132,9 +135,10 @@ async def test_why_selected_leads_with_the_company_s_own_notes():
 
     rows = await build_register(query_db, config)
     assert rows[0]["why_selected"] == (
-        "Found via scraper_db; Why selected: the job posting mentions Siemens PLM and NX; "
+        "the job posting mentions Siemens PLM and NX; "
         "sector: forging company · decision maker: Managing Director · verified email"
     )
+    assert "Found via" not in rows[0]["why_selected"]
 
 
 def test_cli_writes_the_register(tmp_path, monkeypatch, capsys):

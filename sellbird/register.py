@@ -14,6 +14,7 @@ import io
 from sellbird.config import ComplianceConfig, live_do_not_contact
 from sellbird.fit import company_fit, current_roles
 from sellbird.gate import do_not_contact_match
+from sellbird.integrations.scraper_db import SOURCE as SCRAPER_DB_SOURCE
 
 COLUMNS = [
     "company", "website", "sector", "area", "fit", "why_selected",
@@ -132,7 +133,11 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
         fit, reasons = company_fit(c, ps, obs, config, dnc)
         status, why = company_status(c, ps, by_o.get(cid, []), obs, dnc, send_to_risky)
         sector, area = c.get("industry") or "", c.get("location") or ""
-        found = f"Found via {c['source']}" if c.get("source") else ""
+        # "Found via scraper_db" tells the operator nothing they don't
+        # already know (it's their own database); every other source still
+        # gets it, since there it's real provenance (osm, discover, ...).
+        found = (f"Found via {c['source']}"
+                 if c.get("source") and c["source"] != SCRAPER_DB_SOURCE else "")
         # A company's own notes (e.g. the specific evidence an external
         # pipeline recorded, via sellbird.integrations.scraper_db) say more
         # than Sellbird's generic ICP-match reasons below ever could — show

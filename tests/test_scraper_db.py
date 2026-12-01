@@ -136,7 +136,8 @@ async def test_sync_pulls_companies_contacts_and_why_selected_notes(state, monke
 
     company = await state.get_company_by_domain("acme.example")
     assert company.external_id == "scraper_db:1"
-    assert "Why selected: Hiring a Teamcenter administrator" in company.notes
+    assert "Hiring a Teamcenter administrator" in company.notes
+    assert "Why selected:" not in company.notes  # the dashboard's own column header says that
     assert "Sector: Forging" in company.notes
     assert "Migration risk flagged" in company.notes
     assert company.tech_stack == ["Teamcenter"]
@@ -149,7 +150,7 @@ async def test_sync_pulls_companies_contacts_and_why_selected_notes(state, monke
 
 
 @pytest.mark.asyncio
-async def test_sync_combines_several_reasons_under_one_why_selected_label(state, monkeypatch):
+async def test_sync_combines_several_reasons_with_a_separator_not_a_repeated_label(state, monkeypatch):
     company_rows = [{
         "id": 1, "company_name": "Acme Industrial Partners", "company_domain": "maya.example",
         "location": "", "headquarters_location": "", "industry": "", "company_industry": "",
@@ -167,16 +168,18 @@ async def test_sync_combines_several_reasons_under_one_why_selected_label(state,
 
     await scraper_db.sync(state, db_url="postgresql://fake")
     company = await state.get_company_by_domain("maya.example")
-    # One "Why selected:" label, not one repeated per reason.
-    assert company.notes.count("Why selected:") == 1
+    assert "Why selected:" not in company.notes
     assert company.notes == (
-        "Why selected: Long-term Siemens partner hiring for Teamcenter. | "
+        "Long-term Siemens partner hiring for Teamcenter. | "
         "The role involves customizing NX and Teamcenter."
     )
 
 
 @pytest.mark.asyncio
-async def test_sync_skips_contacts_with_no_email_or_already_known(state, monkeypatch):
+async def test_sync_imports_a_linkedin_only_contact_with_no_email(state, monkeypatch):
+    """The user's goal is outreach on both email and LinkedIn, so a contact
+    found via LinkedIn with no address yet still lands in People — blank,
+    unverified email rather than being left out entirely."""
     company_rows = [{
         "id": 1, "company_name": "Acme", "company_domain": "acme.example",
         "location": "", "headquarters_location": "", "industry": "", "company_industry": "",
@@ -185,23 +188,37 @@ async def test_sync_skips_contacts_with_no_email_or_already_known(state, monkeyp
         "company_url": "",
     }]
     contact_rows = [
-        {"company_id": 1, "full_name": "No Email", "first_name": "", "last_name": "",
-         "title": "CTO", "email": None, "linkedin_url": "", "phone": "", "source_provider": ""},
+        {"company_id": 1, "full_name": "Wayne Bishop", "first_name": "", "last_name": "",
+         "title": "President", "email": None,
+         "linkedin_url": "https://ca.linkedin.com/in/wayne-bishop-example", "phone": "",
+         "source_provider": "linkedin"},
         {"company_id": 1, "full_name": "Nora Vale", "first_name": "Nora", "last_name": "Vale",
          "title": "CTO", "email": "nora@acme.example", "linkedin_url": "", "phone": "",
          "source_provider": ""},
+        # No email, no LinkedIn URL, no name at all: nothing to dedup or show.
+        {"company_id": 1, "full_name": "", "first_name": "", "last_name": "",
+         "title": "Someone", "email": None, "linkedin_url": "", "phone": "", "source_provider": ""},
     ]
     _patch_connect(monkeypatch, FakeConn(company_rows, [], contact_rows))
     counts = await scraper_db.sync(state, db_url="postgresql://fake")
-    assert counts["contacts_seen"] == 2
-    assert counts["contacts_added"] == 1
+    assert counts["contacts_seen"] == 3
+    assert counts["contacts_added"] == 2  # Wayne (LinkedIn-only) + Nora (email); the blank row is skipped
 
-    # A second sync (the daily re-run) adds nothing new.
+    linkedin_only = await state.prospect_exists(
+        linkedin_url="https://ca.linkedin.com/in/wayne-bishop-example")
+    assert linkedin_only
+    rows = await state.get_prospects_by_status("new")
+    wayne = next(p for p in rows if p.linkedin_url == "https://ca.linkedin.com/in/wayne-bishop-example")
+    assert wayne.first_name == "Wayne" and wayne.last_name == "Bishop"
+    assert wayne.email == "" and wayne.email_status == ""  # no guess made up from nothing
+
+    # A second sync (the daily re-run) adds nothing new — dedup on
+    # LinkedIn URL this time, since there's no email to key on.
     _patch_connect(monkeypatch, FakeConn(company_rows, [], contact_rows))
     counts2 = await scraper_db.sync(state, db_url="postgresql://fake")
     assert counts2["companies_added"] == 1  # add_company dedups internally; still "seen+handled"
     assert counts2["contacts_added"] == 0
-    assert counts2["contacts_already_here"] == 1
+    assert counts2["contacts_already_here"] == 2
 
 
 @pytest.mark.asyncio
