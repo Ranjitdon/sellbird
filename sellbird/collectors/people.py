@@ -473,10 +473,33 @@ def _person(first, last, title, *, source, evidence, url="", owner=False, full_n
 
 
 def people_from_lines(html: str, domain: str = "", site_name: str = "", url: str = "") -> list[dict]:
-    """A name on one line and a job title on the next (or "Name, Title" on
-    one line). Titles that are really bios, or that belong to another
-    company (a quoted customer), are rejected."""
+    """A name on one line and a job title on the next — or, on a page that
+    lists the title first ("Chief Operating Officer" / "Gerry Kelly"), the
+    title on the line before. A short title ("Chief of Staff", "Chief
+    Engineering & Supply Chain Officer") reads just like a name, so the two
+    layouts can't be told apart line by line: reading each name's title from
+    whichever side happens to match would silently borrow the *next* card's
+    title the moment the page runs title-then-name. Instead the whole page
+    votes once on a single direction (whichever side most names' titles
+    actually read like a title on), and every name on it is read that way.
+    "Name, Title" on one line is unaffected by this. Titles that are really
+    bios, or that belong to another company (a quoted customer), are
+    rejected."""
     lines = page_lines(drop_quoted(html))
+
+    def title_after(i: int) -> str:
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        return nxt if _reads_like_title(nxt) and not nxt.rstrip().endswith(("!", "?")) else ""
+
+    def title_before(i: int) -> str:
+        prev = lines[i - 1] if i else ""
+        return prev if _reads_like_title(prev) and not prev.rstrip().endswith(("!", "?")) else ""
+
+    names_at = [i for i, line in enumerate(lines) if split_person_name(line)]
+    after_votes = sum(1 for i in names_at if title_after(i))
+    before_votes = sum(1 for i in names_at if title_before(i))
+    title_before_name = before_votes > after_votes
+
     found, seen = [], set()
     for i, line in enumerate(lines):
         candidates = []
@@ -484,9 +507,9 @@ def people_from_lines(html: str, domain: str = "", site_name: str = "", url: str
         if _QUOTE_LINE.search(prev) or re.match(r"^[—–-]\s*\S", line):
             continue        # a customer quote and its attribution
         name = split_person_name(line)
-        nxt = lines[i + 1] if i + 1 < len(lines) else ""
-        if name and _reads_like_title(nxt) and not nxt.rstrip().endswith(("!", "?")):
-            candidates.append((name, nxt, line))
+        title = title_before(i) if title_before_name else title_after(i)
+        if name and title:
+            candidates.append((name, title, line))
         m = _SEPARATED.match(line)
         if m and not candidates:
             name2 = split_person_name(m.group("name"))

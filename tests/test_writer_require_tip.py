@@ -45,6 +45,7 @@ async def add(state, n, notes="", company_id=""):
 async def company(state, n, schema_missing=False, signals=None):
     await seed_signal_catalog(state)
     cid = await state.add_company(Company(name=f"Co{n}", domain=f"co{n}.example"))
+    await state.set_companies_approved([cid], True)
     if schema_missing:
         await state.add_observation(
             company_id=cid, signal_code="NO_SCHEMA_MARKUP", collector="profile", value_num=1)

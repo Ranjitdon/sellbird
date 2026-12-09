@@ -1849,6 +1849,16 @@ class StateManager:
             )
             await db.commit()
 
+    async def update_prospect_linkedin(self, prospect_id: str, linkedin_url: str):
+        """Set a prospect's LinkedIn profile URL (found after the record already existed,
+        e.g. an email-only contact enriched via LinkedIn MCP)."""
+        async with self._connect() as db:
+            await db.execute(
+                "UPDATE prospects SET linkedin_url = ?, updated_at = ? WHERE id = ?",
+                (linkedin_url.strip(), _utcnow().isoformat(), prospect_id),
+            )
+            await db.commit()
+
     # ── Email pattern cache (per-domain) ──
 
     async def get_email_pattern(self, domain: str) -> dict | None:
@@ -3011,6 +3021,17 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
+    async def get_approved_company_ids(self) -> set[str]:
+        """Ids of companies marked ``approved_for_contacts`` — the operator's
+        go-ahead to work a company's people, writing included. A prospect
+        with no ``company_id`` (a lead, a mention, an import row never tied
+        to a company) isn't covered by this at all and is never held back by it."""
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT id FROM companies WHERE approved_for_contacts = 1"
+            ) as cursor:
+                return {r[0] for r in await cursor.fetchall()}
+
     # ── Run log (what ran, when, what it produced and cost) ──
 
     async def start_run(
@@ -3176,13 +3197,22 @@ class StateManager:
         return False
 
     async def count_writable_prospects(self) -> int:
-        """New prospects the Writer can draft for (a deliverable email)."""
+        """New prospects the Writer can draft for (a deliverable email, and
+        at an approved company if they're tied to one at all).
+
+        Kept in step with the Writer's own filtering: otherwise the
+        heartbeat would keep choosing write_campaign over prospecting for a
+        pile of prospects the Writer is actually holding back, starving
+        Scout for good at the default (nothing approved yet) company."""
         marks = ",".join("?" for _ in WRITABLE_EMAIL_STATUSES)
         async with self._connect() as db:
             async with db.execute(
                 f"""SELECT COUNT(*) FROM prospects p
                     WHERE status = 'new' AND email != ''
-                      AND email_status IN ({marks}) AND NOT {_company_answered('p')}""",
+                      AND email_status IN ({marks}) AND NOT {_company_answered('p')}
+                      AND (p.company_id = '' OR EXISTS (
+                          SELECT 1 FROM companies c
+                          WHERE c.id = p.company_id AND c.approved_for_contacts = 1))""",
                 WRITABLE_EMAIL_STATUSES,
             ) as cursor:
                 return (await cursor.fetchone())[0]

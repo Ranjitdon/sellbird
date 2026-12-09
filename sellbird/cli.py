@@ -1096,12 +1096,18 @@ def _carry_over_from_harvey():
 
 
 def cmd_import(args):
-    """Bring a CSV of people in. They land in People; nobody is emailed."""
+    """Bring a CSV of people in. They land in People; nobody is emailed.
+
+    A personally-provided list is trusted outright: these are people you
+    chose, not addresses Sellbird guessed, so they're marked verified
+    without running them through a paid/third-party verifier. The only
+    check left is free — does the domain even have a mail server — to
+    catch an obvious typo or a dead domain; ``--no-check`` skips even that.
+    """
     from pathlib import Path
 
     from sellbird import importer
-    from sellbird.config import load_env
-    from sellbird.integrations.email_finder import verify_published_address
+    from sellbird.integrations.email_finder import get_mx_host
     from sellbird.state import StateManager
     from sellbird.textio import read_user_text
 
@@ -1121,13 +1127,16 @@ def cmd_import(args):
     async def _run():
         state = StateManager()
         await state.init_db()
-        env = load_env()
 
-        async def check(email: str) -> str:
-            return await verify_published_address(email, env)
+        async def mx_check(email: str) -> str:
+            domain = email.partition("@")[2]
+            return "verified" if await get_mx_host(domain) else "invalid"
 
-        return await importer.import_people(
-            state, people, check=None if args.no_check else check, dry_run=args.dry_run)
+        async def trust_outright(email: str) -> str:
+            return "verified"
+
+        check = trust_outright if args.no_check else mx_check
+        return await importer.import_people(state, people, check=check, dry_run=args.dry_run)
 
     counts = asyncio.run(_run())
     verb = "Would add" if args.dry_run else "Added"
@@ -1597,7 +1606,7 @@ def main():
     sub = subparsers.add_parser("import", help="Bring your own list in from a CSV (emails nobody)")
     sub.add_argument("file", help="A CSV with a header row; one column must be email")
     sub.add_argument("--no-check", action="store_true",
-                     help="Skip checking each address; every one stays a guess and is never sent to")
+                     help="Skip even the free domain check; every address is trusted as verified outright")
     sub.add_argument("--dry-run", action="store_true", help="Count what would be added; change nothing")
     sub.set_defaults(func=cmd_import)
 

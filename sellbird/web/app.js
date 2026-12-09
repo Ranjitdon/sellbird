@@ -2525,18 +2525,35 @@ async function sendingToggle(action) {
 const COMPANIES_PER_PAGE = 50;
 let _companiesPage = 0;
 let _companiesView = [];   // _companies after the current filters, most-recently rendered
-const _companiesFilters = {location: '', proceed: ''};
+const _companiesFilters = {query: '', location: '', proceed: ''};
 
 function setCompaniesFilter(key, value) {
   _companiesFilters[key] = value;
   renderCompaniesPage(0);
 }
 
+// The location dropdown's options come from what's actually in the data,
+// so someone picks a real place instead of guessing how it's spelled.
+function populateCompanyLocations() {
+  const sel = document.getElementById('companies-filter-location');
+  if (!sel) return;
+  const locations = [...new Set(_companies.map(c => (c.location || '').trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  const current = _companiesFilters.location;
+  sel.innerHTML = '<option value="">All locations</option>' + locations.map(loc =>
+    '<option value="' + escHtml(loc) + '"' + (loc === current ? ' selected' : '') + '>' + escHtml(loc) + '</option>'
+  ).join('');
+  // The place we were filtering on vanished (e.g. its companies were removed): reset quietly.
+  if (current && !locations.includes(current)) { _companiesFilters.location = ''; sel.value = ''; }
+}
+
 function _filteredCompanies() {
-  const loc = _companiesFilters.location.trim().toLowerCase();
+  const q = _companiesFilters.query.trim().toLowerCase();
+  const loc = _companiesFilters.location;
   const proceed = _companiesFilters.proceed;
   return _companies.filter(c => {
-    if (loc && !(c.location || '').toLowerCase().includes(loc)) return false;
+    if (q && !(c.name || c.domain || '').toLowerCase().includes(q)) return false;
+    if (loc && (c.location || '') !== loc) return false;
     if (proceed === 'yes' && !c.approved_for_contacts) return false;
     if (proceed === 'no' && c.approved_for_contacts) return false;
     return true;
@@ -2555,6 +2572,7 @@ async function loadCompanies() {
       'OpenStreetMap is free and needs no account.');
     return;
   }
+  populateCompanyLocations();
   renderCompaniesPage(_companiesPage);
 }
 
@@ -2564,7 +2582,7 @@ function renderCompaniesPage(page) {
   _companiesView = data;
   if (!data.length) {
     el.innerHTML = emptyState(icon('companies'), 'No companies match these filters',
-      'Try a different location, or clear the Proceed filter.');
+      'Try a different search, location or Proceed filter.');
     return;
   }
   const pages = Math.max(1, Math.ceil(data.length / COMPANIES_PER_PAGE));

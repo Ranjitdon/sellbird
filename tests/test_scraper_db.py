@@ -140,7 +140,11 @@ async def test_sync_pulls_companies_contacts_and_why_selected_notes(state, monke
     assert "Why selected:" not in company.notes  # the dashboard's own column header says that
     assert "Sector: Forging" in company.notes
     assert "Migration risk flagged" in company.notes
-    assert company.tech_stack == ["Teamcenter"]
+    # The operator's own pipeline's software guess is a note, not tech_stack:
+    # that field means Scout found it on the company's own site, and the
+    # Writer treats it as a fact it can put in an email.
+    assert "Software per the scraper pipeline, not verified on their site: Teamcenter" in company.notes
+    assert company.tech_stack == []
 
     prospect = await state.get_prospect_by_email("nora@acme.example")
     assert prospect.first_name == "Nora" and prospect.last_name == "Vale"
@@ -328,3 +332,100 @@ async def test_sync_domains_filter_lowercases_and_strips(state, monkeypatch):
     sql, params = calls[0]
     assert "lower(company_domain) = ANY" in sql
     assert params == {"domains_filter": ["acme.com", "beta.example"]}
+
+
+# ── tick() — the heartbeat's own automatic pass ──
+
+@pytest.mark.asyncio
+async def test_tick_does_nothing_without_a_connection_string(state, monkeypatch):
+    monkeypatch.delenv("SCRAPER_DB_URL", raising=False)
+
+    async def should_not_run(*a, **kw):
+        raise AssertionError("sync() must not be called with no SCRAPER_DB_URL")
+
+    monkeypatch.setattr(scraper_db, "sync", should_not_run)
+    assert await scraper_db.tick(state) is None
+
+
+@pytest.mark.asyncio
+async def test_tick_syncs_the_first_time_and_remembers_it_ran(state, monkeypatch, tmp_path):
+    import sellbird.paths as paths_mod
+    monkeypatch.setenv("SCRAPER_DB_URL", "postgresql://fake")
+    monkeypatch.setattr(paths_mod, "PROJECT_ROOT", tmp_path)  # no resale_domains.txt here
+    calls = []
+
+    async def fake_sync(state, db_url=None, country=None, pipeline_origin=None,
+                        domains=None, actor="cli"):
+        calls.append((db_url, domains, actor))
+        return {"companies_seen": 1, "companies_added": 1, "contacts_seen": 0,
+                "contacts_added": 0, "contacts_already_here": 0, "contacts_blocked": 0}
+
+    monkeypatch.setattr(scraper_db, "sync", fake_sync)
+    result = await scraper_db.tick(state)
+    assert result["companies_added"] == 1
+    assert calls == [("postgresql://fake", None, "main")]
+    assert await scraper_db.last_sync(state) is not None
+
+
+@pytest.mark.asyncio
+async def test_tick_does_not_sync_again_within_the_window(state, monkeypatch):
+    monkeypatch.setenv("SCRAPER_DB_URL", "postgresql://fake")
+    calls = []
+
+    async def fake_sync(state, **kw):
+        calls.append(1)
+        return {"companies_added": 0, "contacts_added": 0}
+
+    monkeypatch.setattr(scraper_db, "sync", fake_sync)
+    assert await scraper_db.tick(state) is not None
+    assert await scraper_db.tick(state) is None
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_tick_syncs_again_once_the_window_has_passed(state, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setenv("SCRAPER_DB_URL", "postgresql://fake")
+    calls = []
+
+    async def fake_sync(state, **kw):
+        calls.append(1)
+        return {"companies_added": 0, "contacts_added": 0}
+
+    monkeypatch.setattr(scraper_db, "sync", fake_sync)
+    stale = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=scraper_db.SYNC_EVERY_HOURS + 1)
+    await state.set_setting(scraper_db.LAST_SYNC_KEY, stale.isoformat())
+    assert await scraper_db.tick(state) is not None
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_sync_is_logged_not_raised_and_still_marks_the_attempt(state, monkeypatch):
+    monkeypatch.setenv("SCRAPER_DB_URL", "postgresql://fake")
+
+    async def failing_sync(state, **kw):
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(scraper_db, "sync", failing_sync)
+    assert await scraper_db.tick(state) is None
+    # The attempt is marked even though it failed, so a down database isn't
+    # retried every single heartbeat cycle.
+    assert await scraper_db.last_sync(state) is not None
+
+
+@pytest.mark.asyncio
+async def test_tick_scopes_to_resale_domains_file_by_default(state, monkeypatch, tmp_path):
+    import sellbird.paths as paths_mod
+    monkeypatch.setenv("SCRAPER_DB_URL", "postgresql://fake")
+    monkeypatch.setattr(paths_mod, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "resale_domains.txt").write_text("acme.com\nbeta.example\n")
+    calls = []
+
+    async def fake_sync(state, db_url=None, domains=None, **kw):
+        calls.append(domains)
+        return {"companies_added": 0, "contacts_added": 0}
+
+    monkeypatch.setattr(scraper_db, "sync", fake_sync)
+    await scraper_db.tick(state)
+    assert calls == [["acme.com", "beta.example"]]

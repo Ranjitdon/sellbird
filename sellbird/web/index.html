@@ -412,8 +412,11 @@
   <div class="section-head"><div><h1 tabindex="-1">Companies</h1><p>Organizations Sellbird has researched, best fit first. Open one to see its people.</p></div>
     <div><button class="btn btn-secondary btn-sm" onclick="downloadCsv('/api/export/companies.csv', 'company-register.csv', this)"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export register</button></div></div>
   <div class="filter-bar">
-    <input class="form-input" id="companies-filter-location" placeholder="Filter by location…"
-      oninput="setCompaniesFilter('location', this.value)">
+    <input class="form-input" id="companies-filter-query" placeholder="Search by name…"
+      oninput="setCompaniesFilter('query', this.value)">
+    <select class="form-input" id="companies-filter-location" onchange="setCompaniesFilter('location', this.value)">
+      <option value="">All locations</option>
+    </select>
     <select class="form-input" id="companies-filter-proceed" onchange="setCompaniesFilter('proceed', this.value)">
       <option value="">All companies</option>
       <option value="yes">Marked to proceed</option>

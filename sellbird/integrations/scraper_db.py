@@ -20,12 +20,22 @@ way to reach them yet is still worth having in People.
 
 from __future__ import annotations
 
+import logging
 import os
+from datetime import datetime, timedelta, timezone
 
 from sellbird.models.company import Company
 from sellbird.models.prospect import Prospect
 
+logger = logging.getLogger("sellbird.scraper_db")
+
 SOURCE = "scraper_db"
+
+# The heartbeat's own pass (tick, below): the source is an operator-run
+# pipeline that doesn't refresh faster than this, so checking more often
+# would just be a connection nobody needed to open.
+SYNC_EVERY_HOURS = 24
+LAST_SYNC_KEY = "scraper_db_last_sync"
 
 _COMPANY_SQL = """
     SELECT id, company_name, company_domain, location, headquarters_location,
@@ -108,7 +118,8 @@ async def _connect(db_url: str):
 
 
 async def sync(state, db_url: str | None = None, country: str | None = None,
-                pipeline_origin: str | None = None, domains: list[str] | None = None) -> dict:
+                pipeline_origin: str | None = None, domains: list[str] | None = None,
+                actor: str = "cli") -> dict:
     """Pull companies + contacts into Sellbird. Returns summary counts.
 
     ``country`` restricts companies to ones whose ``location`` or
@@ -182,6 +193,16 @@ async def sync(state, db_url: str | None = None, country: str | None = None,
                 notes.append(f"Lead score: {row['lead_score']}")
             if row.get("migration_risk"):
                 notes.append("Migration risk flagged by scraper pipeline")
+            software = _software_list(row.get("software"))
+            if software:
+                # Not tech_stack: that field means "Scout found this on their
+                # own site" and the Writer treats it as fact to assert in an
+                # email. This is the operator's own pipeline's software
+                # guess for the company, unverified against the site itself
+                # (confirmed wrong often enough, by hand, to matter) — a
+                # note for a human to weigh, never a claim to send.
+                notes.append("Software per the scraper pipeline, not verified on their "
+                             "site: " + ", ".join(software))
 
             signals = []
             if row.get("total_score") or row.get("signal_count"):
@@ -202,7 +223,6 @@ async def sync(state, db_url: str | None = None, country: str | None = None,
                 source=SOURCE,
                 external_id=f"{SOURCE}:{row['id']}",
                 notes="; ".join(notes),
-                tech_stack=_software_list(row.get("software")),
                 signals=signals,
             )
             local_id = await state.add_company(company)
@@ -271,5 +291,46 @@ async def sync(state, db_url: str | None = None, country: str | None = None,
     finally:
         await conn.close()
 
-    await state.log_action("scraper_db_synced", "cli", counts)
+    await state.log_action("scraper_db_synced", actor, counts)
     return counts
+
+
+async def last_sync(state) -> datetime | None:
+    value = await state.get_setting(LAST_SYNC_KEY)
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+async def tick(state) -> dict | None:
+    """The heartbeat's own pass: sync from the operator's database when one
+    is due. Does nothing until ``SCRAPER_DB_URL`` is set in ``.env`` — most
+    operators never set it, and this must be a silent no-op for them, not a
+    warning every cycle. Scoped to ``data/resale_domains.txt`` when present,
+    the same default the CLI uses, so an operator who settled on a curated
+    list isn't suddenly pulled from everywhere just because this runs on
+    its own now."""
+    db_url = os.environ.get("SCRAPER_DB_URL", "").strip()
+    if not db_url:
+        return None
+    last = await last_sync(state)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if last is not None and now - last < timedelta(hours=SYNC_EVERY_HOURS):
+        return None
+    # Set before syncing, like every other tick in this codebase: a source
+    # that's down or misconfigured must not be retried every single cycle.
+    await state.set_setting(LAST_SYNC_KEY, now.isoformat())
+
+    domains = None
+    from sellbird.paths import PROJECT_ROOT
+    default_path = PROJECT_ROOT / "data" / "resale_domains.txt"
+    if default_path.is_file():
+        domains = [line.strip() for line in default_path.read_text(encoding="utf-8").splitlines()
+                   if line.strip()]
+
+    try:
+        return await sync(state, db_url=db_url, domains=domains, actor="main")
+    except Exception as e:
+        logger.warning(f"Scraper DB sync failed: {type(e).__name__}: {e}")
+        return None

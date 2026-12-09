@@ -165,6 +165,23 @@ def test_founder_named_by_first_name_is_matched_to_the_listed_person():
     assert found[0]["title"] == "Founder" and found[0]["owner"]
 
 
+def test_a_leadership_page_that_lists_the_title_before_the_name():
+    # A short title ("Chief of Staff") reads exactly like a two-or-three-word
+    # name, so reading "whichever neighbouring line looks like a title"
+    # silently pairs each person with the *next* card's title on a page
+    # that puts the title first. Three cards make the page's own direction
+    # unambiguous.
+    html = ("<h5>Chief of Staff</h5><h3>Avery Lindqvist</h3>"
+            "<h5>Chief Operating Officer</h5><h3>Priya Nakamura</h3>"
+            "<h5>Chief Financial Officer</h5><h3>Omar Delacroix</h3>")
+    found = people.people_from_lines(html, "northfieldworks.test", "Northfield Works")
+    assert [(p["full_name"], p["title"]) for p in found] == [
+        ("Avery Lindqvist", "Chief of Staff"),
+        ("Priya Nakamura", "Chief Operating Officer"),
+        ("Omar Delacroix", "Chief Financial Officer"),
+    ]
+
+
 # ── owners named in prose ──
 
 @pytest.mark.parametrize("sentence, domain, who, title", [

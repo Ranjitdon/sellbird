@@ -1446,7 +1446,10 @@ async def get_usage():
 
 @app.get("/api/prospects")
 async def get_prospects():
-    rows = await query_db("SELECT * FROM prospects ORDER BY created_at DESC LIMIT 200")
+    # No LIMIT: the People screen loads the whole list once and searches/
+    # filters it client-side, rendering only CONTACTS_SHOWN rows at a time —
+    # a server-side cap here would silently hide people from that search.
+    rows = await query_db("SELECT * FROM prospects ORDER BY created_at DESC")
     # Someone whose opt-out was undone keeps a way to see what happened.
     undone = {r["pid"] for r in await query_db(
         "SELECT DISTINCT json_extract(details_json, '$.prospect_id') AS pid FROM actions "

@@ -47,7 +47,9 @@ async def _status(state, item_id):
 
 
 async def _company(state, domain="acme.com"):
-    return await state.add_company(Company(name="Acme", domain=domain))
+    cid = await state.add_company(Company(name="Acme", domain=domain))
+    await state.set_companies_approved([cid], True)
+    return cid
 
 
 # ── the handler ──

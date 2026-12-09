@@ -86,11 +86,41 @@ def _names(prospect) -> list[str]:
 NATIVE_BATCH_CAP = 8
 LEGACY_BATCH_CAP = 50
 
+# Words too generic, across any product's own "## Integrations" list, to
+# count as naming a specific tool on their own ("Manufacturing" or "Edge"
+# shows up constantly in sentences that have nothing to do with the
+# product's actual integrations); only what's left after dropping these is
+# distinctive enough to check a draft against.
+_GENERIC_INTEGRATION_WORDS = {
+    "and", "for", "of", "the", "with", "on", "in", "to", "a", "an",
+    "systems", "system", "platform", "platforms", "software", "suite",
+    "tool", "tools", "solution", "solutions", "service", "services",
+    "workflow", "workflows", "automation", "automations", "module",
+    "modules", "data", "design", "management", "integration",
+    "integrations", "migration", "source", "studio", "active", "center",
+    "edge", "teams", "team", "product", "products", "cost",
+    "manufacturing", "workspace", "engineering", "development", "server",
+    "cloud", "api", "mobile", "web", "app", "apps", "application",
+    "applications", "rapid",
+}
+
+
+def _distinctive_integration_words(name: str) -> list[str]:
+    """``name``'s words with the generic ones dropped — what's actually
+    specific enough to check a draft and the facts for."""
+    return [w for w in re.findall(r"[A-Za-z]+", name)
+           if w.lower() not in _GENERIC_INTEGRATION_WORDS]
+
 # The built-in "how" lines each prompt ends with: email 1 is an observation
 # and a question, with no pitch. Operator email rules replace exactly these.
 PERSONAL_SHAPE = f"""- 60 words at most, and aim for 30-50. Every word you cut raises the reply rate.
 - One specific finding from the FACTS, what it likely costs them in one plain
   sentence, then YOUR OFFER below as the one question. Don't name the product.
+  If the facts give you nothing specific to this company, say so with an
+  industry-wide pattern instead ("Most [industry] companies still do X by
+  hand") and ask whether it's still true for them — never invent a
+  company-specific detail, especially a tool or system, to have something
+  specific to say.
 - Write the actual text (no merge variables: you know their name/company).
 - No sign-off and no name at the end: Sellbird adds the sender's first name.
 - Subject: lowercase, 2-5 words."""
@@ -110,7 +140,10 @@ def sequence_shape(length: int = DEFAULT_SEQUENCE_LENGTH) -> str:
     last one closes the loop in a sentence or two."""
     lines = [
         "- Email 1: One specific finding about them, what it costs them, then YOUR OFFER below as\n"
-        f"  the one question. {FIRST_EMAIL_MAX_WORDS} words at most, aim for 30-50. Don't name the product."]
+        f"  the one question. {FIRST_EMAIL_MAX_WORDS} words at most, aim for 30-50. Don't name the product.\n"
+        "  Nothing specific in the facts? Use an industry-wide pattern instead and ask if it's\n"
+        "  still true for them — never invent a company-specific detail, especially a tool or\n"
+        "  system, to have something specific to say."]
     for step in range(2, length + 1):
         when = "3 days later" if step == 2 else f"{follow_up_delay(step)} days after that"
         if step == length and length >= 3:
@@ -268,6 +301,29 @@ class Writer:
             logger.info(
                 "Writer: No prospects with deliverable (verified/risky) emails yet."
             )
+            return
+
+        # A prospect tied to a company stays untouched until that company is
+        # marked "Proceed" (approved_for_contacts) — the operator's way to
+        # skip a company they looked at and don't want pursued, without
+        # deleting its people. A prospect with no company (a lead, a
+        # mention) isn't gated: there's no company to approve. Checked fresh
+        # every cycle, not parked, so flipping the checkbox later needs no
+        # extra step to pick them back up.
+        approved_company_ids = await self.state.get_approved_company_ids()
+        kept = [
+            p for p in prospects_with_email
+            if not p.company_id or p.company_id in approved_company_ids
+        ]
+        not_approved = len(prospects_with_email) - len(kept)
+        if not_approved:
+            logger.info(
+                f"Writer: Holding off on {not_approved} prospect(s) at a company "
+                "not marked Proceed."
+            )
+        prospects_with_email = kept
+        if not prospects_with_email:
+            logger.info("Writer: No prospects at an approved company to write for.")
             return
 
         # channels.email.min_write_score: a prospect scored below it stays
@@ -630,7 +686,12 @@ Write ONE cold email (the very first touch) to this specific person.
 FACTS: everything you know about them, gathered from their website and
 the web. Every claim about the prospect in your email must come from these
 facts. If a fact isn't listed here, you don't know it. Do not invent
-funding rounds, mutual contacts, metrics, or anything else:
+funding rounds, mutual contacts, metrics, or anything else. This covers
+software and systems too: never say the prospect runs a specific tool,
+platform or product (including ones your own product integrates with or
+targets) unless that exact tool is named in the facts below, e.g. under
+"Tools detected on their website". Wanting a specific finding is never a
+reason to name one that isn't there:
 {fence(chr(10).join(facts), "prospect research")}
 
 {UNTRUSTED_RULE}
@@ -652,6 +713,100 @@ Return ONLY JSON: {{"subject": "...", "body": "..."}}"""
         body = str(result.get("body") or "").strip()
         if not subject or not body:
             return None
+        draft = {"subject": subject[:120], "body": body[:2000]}
+        bad = self._ungrounded_integration(draft, facts)
+        if not bad:
+            return draft
+        draft = await self._ground_to_facts(draft, facts)
+        if self._ungrounded_integration(draft, facts):
+            logger.warning(
+                f"Writer: dropped a draft for {prospect.email} that named "
+                f"\"{bad}\" (one of the product's own integrations) with no "
+                f"evidence this company actually uses it."
+            )
+            return None
+        return draft
+
+    def _named_integrations(self) -> list[str]:
+        """The product's own named integrations (trained in under the
+        "## Integrations" heading sellbird/trainer.py writes for every
+        product) — specific platforms this product's pitch assumes or
+        targets, which is exactly what tempts a thin FACTS list into a
+        guessed-not-known claim about a particular prospect."""
+        m = re.search(r"(?ims)^##\s*Integrations\s*$(.*?)(?=^##\s|\Z)", self.skills or "")
+        if not m:
+            return []
+        names = []
+        for line in m.group(1).splitlines():
+            line = line.strip().lstrip("-*").strip()
+            if line:
+                names.append(line)
+        return names
+
+    def _ungrounded_integration(self, draft: dict, facts: list[str]) -> str:
+        """The first named integration the draft claims for this prospect
+        that the facts never backed up (by its tech stack or a research
+        note), or "" when every one it names is grounded.
+
+        Matched on each name's distinctive words rather than the exact
+        phrase: a draft naturally shortens "Siemens Teamcenter" to just
+        "Teamcenter", so requiring the whole phrase would miss it."""
+        text = f"{draft.get('subject', '')}\n{draft.get('body', '')}"
+        facts_blob = "\n".join(facts)
+
+        def present_in(words: list[str], haystack: str) -> bool:
+            return any(re.search(r"(?i)\b" + re.escape(w) + r"\b", haystack) for w in words)
+
+        for name in self._named_integrations():
+            words = _distinctive_integration_words(name)
+            if words and present_in(words, text) and not present_in(words, facts_blob):
+                return name
+        return ""
+
+    async def _ground_to_facts(self, draft: dict, facts: list[str]) -> dict:
+        """The generation prompt already says not to, but telling a model not
+        to invent something is not the same as it never doing so (a thin
+        FACTS list pulls it toward naming a specific tool or system to have
+        something specific to say). A second, narrower call — check this one
+        thing against the facts, then rewrite if needed — catches what the
+        single generation pass didn't. Never blocks a draft on its own
+        failure: the draft stands as the better bet over dropping it."""
+        prompt = f"""Check this drafted cold email against the facts it was written from.
+
+FACTS it's allowed to use:
+{fence(chr(10).join(facts), "prospect research")}
+
+DRAFT:
+{fence(json.dumps(draft, ensure_ascii=False, indent=2), "draft")}
+
+{UNTRUSTED_RULE}
+
+Does the draft say the prospect or their company uses, runs or has any specific
+named software, tool, platform or product that is not named in the facts above?
+General industry language ("most manufacturers", "companies like yours") is
+fine; a specific named tool the facts never mention is not — even one your own
+product integrates with or targets, and even if it would be a very reasonable
+guess for a company like this one.
+
+If so, rewrite the email to remove that claim: replace it with a general,
+industry-wide version of the same sentence, or drop it, while keeping
+everything else, its one question, and every merge variable exactly as
+written. If there's no such claim, return the draft exactly as given.
+
+Return ONLY JSON: {{"subject": "...", "body": "..."}}"""
+        try:
+            result = await self.brain.think_json(
+                prompt, session_id="sellbird-writer", agent="writer", task="ground_draft",
+            )
+        except Exception as e:
+            logger.warning(f"Writer: grounding check failed, keeping the draft: {e}")
+            return draft
+        if not isinstance(result, dict):
+            return draft
+        subject = str(result.get("subject") or "").strip()
+        body = str(result.get("body") or "").strip()
+        if not subject or not body:
+            return draft
         return {"subject": subject[:120], "body": body[:2000]}
 
     def _sequence_length(self) -> int:

@@ -492,6 +492,20 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             except Exception as e:
                 logger.warning(f"Mentions: this cycle's check failed: {type(e).__name__}")
 
+            # 6a3. Scraper DB sync (sellbird.integrations.scraper_db): pull in
+            # new companies and contacts from the operator's own database
+            # when a sync is due. Nothing runs until SCRAPER_DB_URL is set.
+            try:
+                from sellbird.integrations import scraper_db
+                synced = await asyncio.wait_for(scraper_db.tick(state), timeout=300)
+                if synced:
+                    logger.info(
+                        f"Scraper DB: {synced['companies_added']} new compan"
+                        f"{'y' if synced['companies_added'] == 1 else 'ies'}, "
+                        f"{synced['contacts_added']} new contact(s).")
+            except Exception as e:
+                logger.warning(f"Scraper DB sync: this cycle's pass failed: {type(e).__name__}")
+
             # 6b. Events for other tools (sellbird.events): send whatever this
             # cycle, or the dashboard since the last one, has queued.
             try:
