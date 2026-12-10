@@ -242,6 +242,10 @@ def cmd_status(args):
         if no_tip:
             print(f"  Nothing to write about: {no_tip} (writer.require_tip skipped them; "
                   "`sellbird retry-writes --no-tip` tries again once more is known)")
+        stuck = summary.get("stuck_prospects", 0)
+        if stuck:
+            print(f"  Stuck (bad email status): {stuck} (has an email but its email_status "
+                  "isn't a recognized value, so it'll never be drafted for — check how it was added)")
         print(f"  Draft campaigns:      {summary['draft_campaigns']}")
         print(f"  Active campaigns:     {summary['active_campaigns']}")
         print(f"  Open conversations:   {summary['open_conversations']}")

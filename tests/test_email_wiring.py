@@ -50,6 +50,44 @@ async def test_update_prospect_email(state):
 
 
 @pytest.mark.asyncio
+async def test_update_prospect_email_rejects_an_unknown_status(state):
+    # A typo or wrong case ("Verified", "unverified") used to save silently:
+    # email_status is free text with no DB constraint, so the prospect would
+    # sit in 'new' forever with an email the Writer will never use, and
+    # nothing anywhere would say why. It must fail loudly instead.
+    p = Prospect(first_name="Jane", last_name="Doe", title="VP", email_status="guess")
+    pid = await state.add_prospect(p)
+
+    with pytest.raises(ValueError):
+        await state.update_prospect_email(pid, "jane@acme.com", "unverified")
+
+    fetched = await state.get_prospect(pid)
+    assert fetched.email != "jane@acme.com"
+    assert fetched.email_status == "guess"
+
+
+@pytest.mark.asyncio
+async def test_count_stuck_prospects_catches_a_bad_status_written_directly(state):
+    # Bypasses update_prospect_email's validation to simulate a row that
+    # already carries a bad status (e.g. from before the check existed, or
+    # written by raw SQL) — count_stuck_prospects must still catch it.
+    p = Prospect(first_name="Jane", last_name="Doe", title="VP",
+                 email="jane@acme.com", email_status="guess")
+    await state.add_prospect(p)
+    assert await state.count_stuck_prospects() == 0
+
+    p2 = Prospect(first_name="Sam", last_name="Roe", title="CTO",
+                  email="sam@acme.com", email_status="verified")
+    await state.add_prospect(p2)
+    assert await state.count_stuck_prospects() == 0
+
+    p3 = Prospect(first_name="Avery", last_name="Lindqvist", title="COO",
+                  email="avery@northfieldworks.test", email_status="unverified")
+    await state.add_prospect(p3)
+    assert await state.count_stuck_prospects() == 1
+
+
+@pytest.mark.asyncio
 async def test_save_email_pattern_keeps_highest_confidence(state):
     await state.save_email_pattern("acme.com", pattern="{f}.{l}", source="default", confidence=0.3)
     await state.save_email_pattern("acme.com", pattern="{fi}{l}", source="hunter", confidence=0.9)

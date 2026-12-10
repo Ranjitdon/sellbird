@@ -356,10 +356,13 @@ for that company. When you take it on, work it in this order, cheapest step firs
    - Has email, no LinkedIn → find their LinkedIn profile via **LinkedIn MCP**.
    - Has neither yet → LinkedIn MCP first, then Apollo for the email.
 5. **Write what you find back onto the same prospect record** — never create a duplicate.
-   `StateManager.update_prospect_email(prospect_id, email, "verified")` and
-   `update_prospect_linkedin(prospect_id, linkedin_url)` are the supported way (a short
-   one-off script; `sellbird import` only dedups by email and would duplicate someone who
-   already exists with no email).
+   `StateManager.update_prospect_email(prospect_id, email, "verified")` — the status string
+   must be exactly `"verified"` (it's validated now; anything else raises instead of saving
+   silently) — and `update_prospect_linkedin(prospect_id, linkedin_url)` are the supported
+   way (a short one-off script; `sellbird import` only dedups by email and would duplicate
+   someone who already exists with no email). `sellbird status` prints a "Stuck" line if any
+   prospect ever ends up with an email that isn't marked verified or risky — it would never
+   be drafted for, so that count should stay at zero.
 6. **Once a contact has both email and LinkedIn, outreach runs on both channels.** That's
    the end goal for every approved company's contacts, not email alone.
 

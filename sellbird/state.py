@@ -36,6 +36,13 @@ from sellbird.storage import BUSY_TIMEOUT_SECONDS  # noqa: E402,F401 (re-exporte
 # Email statuses the Writer drafts for. Shared with the heartbeat so it only
 # chooses write_campaign when there is something the Writer will act on.
 WRITABLE_EMAIL_STATUSES = ("verified", "risky")
+# Every status update_prospect_email accepts. A typo here (a status not in
+# this set) used to save silently: email_status is free text with no DB
+# constraint, so the prospect would just sit in 'new' forever with no error
+# anywhere — the one case that's genuinely invisible, since nothing surfaces
+# "has an email but isn't verified/risky" on its own. Validating the call
+# instead of the column catches it at the moment it's made.
+KNOWN_EMAIL_STATUSES = WRITABLE_EMAIL_STATUSES + ("guess", "invalid")
 # Settings key, per prospect: the user emailed them by hand from the
 # dashboard. Its value is the status they had before, so undo is exact; its
 # presence tells the Sender never to email them as well.
@@ -1835,7 +1842,16 @@ class StateManager:
     async def update_prospect_email(
         self, prospect_id: str, email: str, email_status: str
     ):
-        """Set a prospect's email + honesty status (verified/risky/guess/invalid)."""
+        """Set a prospect's email + honesty status (verified/risky/guess/invalid).
+
+        ``email_status`` must be one of KNOWN_EMAIL_STATUSES: anything else
+        (a typo, a wrong case) would otherwise save silently and the
+        prospect would never be drafted for, with nothing to say why.
+        """
+        if email_status not in KNOWN_EMAIL_STATUSES:
+            raise ValueError(
+                f"email_status must be one of {KNOWN_EMAIL_STATUSES!r}, got {email_status!r}"
+            )
         async with self._connect() as db:
             await db.execute(
                 """UPDATE prospects
@@ -3232,6 +3248,25 @@ class StateManager:
             ) as cursor:
                 return (await cursor.fetchone())[0]
 
+    async def count_stuck_prospects(self) -> int:
+        """New prospects with a real email whose email_status isn't one
+        update_prospect_email would ever save on purpose (KNOWN_EMAIL_STATUSES)
+        — not just unwritable, which 'guess' and 'invalid' are too, by design.
+        No time window, unlike count_recent_unusable_prospects (which only
+        paces the heartbeat). A contact added by hand (LinkedIn MCP + Apollo,
+        say) lands here forever if it was saved with the wrong status string
+        — through raw SQL, say, bypassing update_prospect_email's own check —
+        so this is the number to check that it wasn't."""
+        marks = ",".join("?" for _ in KNOWN_EMAIL_STATUSES)
+        async with self._connect() as db:
+            async with db.execute(
+                f"""SELECT COUNT(*) FROM prospects
+                    WHERE status = 'new' AND email != ''
+                      AND email_status NOT IN ({marks})""",
+                KNOWN_EMAIL_STATUSES,
+            ) as cursor:
+                return (await cursor.fetchone())[0]
+
     async def count_prospects_by_status(self) -> dict[str, int]:
         async with self._connect() as db:
             async with db.execute(
@@ -3707,6 +3742,10 @@ class StateManager:
             # Unusable ones found in the last day: the heartbeat pauses
             # prospecting for the day when these alone fill the backlog.
             "recent_unusable_prospects": await self.count_recent_unusable_prospects(),
+            # Standing count, no time window: has an email but will never be
+            # drafted for (see count_stuck_prospects). Surfaced in `sellbird
+            # status` as a health check, not used for any decision.
+            "stuck_prospects": await self.count_stuck_prospects(),
             "draft_campaigns": draft_campaigns,
             "active_campaigns": active_campaigns,
             # The kill switch: native sending stages nothing while it's set.
