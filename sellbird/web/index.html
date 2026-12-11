@@ -417,10 +417,11 @@
     <select class="form-input" id="companies-filter-location" onchange="setCompaniesFilter('location', this.value)">
       <option value="">All locations</option>
     </select>
-    <select class="form-input" id="companies-filter-proceed" onchange="setCompaniesFilter('proceed', this.value)">
-      <option value="">All companies</option>
-      <option value="yes">Marked to proceed</option>
-      <option value="no">Not marked</option>
+    <select class="form-input" id="companies-filter-decision" onchange="setCompaniesFilter('decision', this.value)">
+      <option value="pending">Pending decision</option>
+      <option value="proceed">Marked to proceed</option>
+      <option value="skip">Marked to skip</option>
+      <option value="all">All companies</option>
     </select>
   </div>
   <div id="companies-list"></div>

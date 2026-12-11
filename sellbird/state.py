@@ -694,6 +694,16 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE companies ADD COLUMN approved_for_contacts INTEGER DEFAULT 0;
     """,
+    # ── v25: a decision beyond just approved/not — pending, proceed, or skip ──
+    # approved_for_contacts alone can't tell "not yet looked at" apart from
+    # "looked at and passed": the Companies tab needs that distinction so a
+    # decided company can leave the pending list instead of lingering in it.
+    # approved_for_contacts stays the one thing the rest of Sellbird reads
+    # (Scout, the Writer's gate); this is purely for the operator's own view.
+    """
+    ALTER TABLE companies ADD COLUMN contact_decision TEXT DEFAULT '';
+    UPDATE companies SET contact_decision = 'proceed' WHERE approved_for_contacts = 1;
+    """,
 ]
 
 # The deal on a person (set_deal) and the agent's request log.
@@ -3021,18 +3031,34 @@ class StateManager:
     async def set_companies_approved(self, company_ids: list[str], approved: bool) -> int:
         """Mark (or unmark) companies as approved to proceed to contact-finding.
 
-        Returns how many rows were touched. ``company_ids`` is bound as
-        individual placeholders (never interpolated), same as every other
-        batch update in this file.
+        A thin boolean wrapper over set_companies_decision, kept for callers
+        that only know approved/not: True means 'proceed', False means back
+        to 'pending' (never 'skip' — only set_companies_decision can do that).
         """
+        return await self.set_companies_decision(
+            company_ids, "proceed" if approved else ""
+        )
+
+    async def set_companies_decision(self, company_ids: list[str], decision: str) -> int:
+        """Set companies' contact_decision: '' (pending), 'proceed' or 'skip'.
+
+        approved_for_contacts — the one flag the rest of Sellbird (Scout, the
+        Writer's gate) reads — is kept in lockstep: 1 iff decision ==
+        'proceed'. Returns how many rows were touched. ``company_ids`` is
+        bound as individual placeholders (never interpolated), same as every
+        other batch update in this file.
+        """
+        if decision not in ("", "proceed", "skip"):
+            raise ValueError(f"decision must be '', 'proceed' or 'skip', got {decision!r}")
         if not company_ids:
             return 0
         placeholders = ",".join("?" for _ in company_ids)
         async with self._connect() as db:
             cursor = await db.execute(
-                f"""UPDATE companies SET approved_for_contacts = ?, updated_at = CURRENT_TIMESTAMP
+                f"""UPDATE companies SET contact_decision = ?,
+                       approved_for_contacts = ?, updated_at = CURRENT_TIMESTAMP
                     WHERE id IN ({placeholders})""",
-                (int(approved), *company_ids),
+                (decision, int(decision == "proceed"), *company_ids),
             )
             await db.commit()
             return cursor.rowcount

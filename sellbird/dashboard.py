@@ -1047,7 +1047,8 @@ async def get_company_contacts(company_id: str):
 @app.post("/api/companies/approve")
 async def set_companies_approved(request: Request):
     """Mark (or unmark) companies as approved to proceed: only approved
-    companies are worked by contact-finding (Scout)."""
+    companies are worked by contact-finding (Scout). Kept for older
+    callers; /api/companies/decision also covers 'skip'."""
     try:
         body = await request.json()
         approved = bool(body.get("approved"))
@@ -1063,6 +1064,31 @@ async def set_companies_approved(request: Request):
         return {"success": True, "changed": changed, "approved": approved}
     except Exception as e:
         logger.exception("set_companies_approved failed")
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
+@app.post("/api/companies/decision")
+async def set_companies_decision(request: Request):
+    """Set companies' contact decision: '' (pending), 'proceed' or 'skip'.
+    Proceed is the only one worked by contact-finding (Scout); skip and
+    pending both hold off, but stay distinguishable in the Companies tab."""
+    try:
+        body = await request.json()
+        decision = body.get("decision", "")
+        ids = body.get("ids") or ([body["id"]] if body.get("id") else [])
+        if not ids:
+            return JSONResponse(
+                {"success": False, "message": "no company ids given"}, status_code=400
+            )
+
+        state = _state()
+        await state.init_db()
+        changed = await state.set_companies_decision(ids, decision)
+        return {"success": True, "changed": changed, "decision": decision}
+    except ValueError as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=400)
+    except Exception as e:
+        logger.exception("set_companies_decision failed")
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 
 

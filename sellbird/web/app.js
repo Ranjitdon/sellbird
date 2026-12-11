@@ -2525,7 +2525,7 @@ async function sendingToggle(action) {
 const COMPANIES_PER_PAGE = 50;
 let _companiesPage = 0;
 let _companiesView = [];   // _companies after the current filters, most-recently rendered
-const _companiesFilters = {query: '', location: '', proceed: ''};
+const _companiesFilters = {query: '', location: '', decision: 'pending'};
 
 function setCompaniesFilter(key, value) {
   _companiesFilters[key] = value;
@@ -2547,15 +2547,25 @@ function populateCompanyLocations() {
   if (current && !locations.includes(current)) { _companiesFilters.location = ''; sel.value = ''; }
 }
 
+// '' (pending), 'proceed' or 'skip'. Falls back to approved_for_contacts so a
+// row from before contact_decision existed, or set by some other path, still
+// reads as 'proceed' rather than silently looking pending.
+function companyDecision(c) {
+  return c.contact_decision || (c.approved_for_contacts ? 'proceed' : '');
+}
+
 function _filteredCompanies() {
   const q = _companiesFilters.query.trim().toLowerCase();
   const loc = _companiesFilters.location;
-  const proceed = _companiesFilters.proceed;
+  const decision = _companiesFilters.decision;   // 'all' | 'pending' | 'proceed' | 'skip'
+  // companyDecision() returns '' for pending (that's the raw data's own value
+  // for "not decided"), but the filter's own 'pending' option can't reuse ''
+  // for that, since '' here instead means "no decision filter at all".
+  const want = decision === 'pending' ? '' : decision;
   return _companies.filter(c => {
     if (q && !(c.name || c.domain || '').toLowerCase().includes(q)) return false;
     if (loc && (c.location || '') !== loc) return false;
-    if (proceed === 'yes' && !c.approved_for_contacts) return false;
-    if (proceed === 'no' && c.approved_for_contacts) return false;
+    if (decision !== 'all' && companyDecision(c) !== want) return false;
     return true;
   });
 }
@@ -2582,28 +2592,33 @@ function renderCompaniesPage(page) {
   _companiesView = data;
   if (!data.length) {
     el.innerHTML = emptyState(icon('companies'), 'No companies match these filters',
-      'Try a different search, location or Proceed filter.');
+      'Try a different search, location or Decision filter.');
     return;
   }
   const pages = Math.max(1, Math.ceil(data.length / COMPANIES_PER_PAGE));
   _companiesPage = Math.min(Math.max(0, page), pages - 1);
   const start = _companiesPage * COMPANIES_PER_PAGE;
   let html = '<div class="table-card"><table class="nowrap"><thead><tr>' +
-    '<th title="Only approved companies are worked by contact-finding">Proceed</th>' +
+    '<th title="Proceed sends a company to contact-finding; Skip holds it back. Click an active one again to undo it.">Decision</th>' +
     '<th>Company</th>' +
     '<th title="Company fit, 0-100: sector, decision maker, reachability, buying signal. Hover a score for why.">Fit</th>' +
     '<th title="Hover a status for why the company was or wasn\'t contacted">Status</th>' +
     '<th>Industry</th><th>Location</th><th class="num">Contacts</th><th>Added</th></tr></thead><tbody>';
   data.slice(start, start + COMPANIES_PER_PAGE).forEach((c, j) => {
     const i = start + j;
+    const dec = companyDecision(c);
     const website = c.website || (c.domain ? 'https://' + c.domain : '');
     const domain = safeHref(website)
       ? '<a href="' + safeHref(website) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">' +
         escHtml(c.domain || website.replace(/^https?:\/\//i, '')) + '</a>'
       : escHtml(c.domain);
     html += '<tr class="rowlink">' +
-      '<td onclick="event.stopPropagation()"><input type="checkbox" ' + (c.approved_for_contacts ? 'checked ' : '') +
-        'title="Proceed to contact-finding" onchange="toggleCompanyApproved(\'' + c.id + '\', this.checked)"></td>' +
+      '<td onclick="event.stopPropagation()" class="decision-cell">' +
+        '<button class="btn btn-sm btn-decide proceed' + (dec === 'proceed' ? ' active' : '') + '" ' +
+          'title="Mark to proceed to contact-finding" onclick="setCompanyDecision(\'' + c.id + '\', \'proceed\')">Proceed</button>' +
+        '<button class="btn btn-sm btn-decide skip' + (dec === 'skip' ? ' active' : '') + '" ' +
+          'title="Mark to skip — hold this company back" onclick="setCompanyDecision(\'' + c.id + '\', \'skip\')">Skip</button>' +
+      '</td>' +
       '<td><div class="cell-stack"><span class="cell-main"><a class="rowmain" href="#companies" onclick="showCompanyContacts(' + i +
         ');return false">' + escHtml(c.name || c.domain || 'Unnamed') + '</a></span>' +
         '<span class="cell-sub">' + domain + '</span></div></td>' +
@@ -2627,19 +2642,22 @@ function renderCompaniesPage(page) {
     ' of ' + data.length + ' compan' + (data.length === 1 ? 'y' : 'ies') + pager + '</div>';
 }
 
-async function toggleCompanyApproved(id, approved) {
-  const data = await api('/api/companies/approve', {
+// Clicking the already-active button undoes it (back to pending); clicking
+// the other one switches straight to it.
+async function setCompanyDecision(id, decision) {
+  const c = _companies.find(c => c.id === id);
+  const next = c && companyDecision(c) === decision ? '' : decision;
+  const data = await api('/api/companies/decision', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ids: [id], approved: approved}),
+    body: JSON.stringify({ids: [id], decision: next}),
   });
   if (data && data.success) {
-    const c = _companies.find(c => c.id === id);
-    if (c) c.approved_for_contacts = approved ? 1 : 0;
-    showToast(approved ? 'Marked to proceed.' : 'Removed from the proceed list.', 'success');
+    if (c) { c.contact_decision = next; c.approved_for_contacts = next === 'proceed' ? 1 : 0; }
+    showToast(next === 'proceed' ? 'Marked to proceed.' : next === 'skip' ? 'Marked to skip.' : 'Back to pending.', 'success');
+    renderCompaniesPage(_companiesPage);  // it may have just left the current filter
   } else {
     showToast(failMsg(data, 'Could not update that company.'), 'error');
-    renderCompaniesPage(_companiesPage);  // undo the checkbox's own visual flip
   }
 }
 

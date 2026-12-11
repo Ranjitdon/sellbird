@@ -60,6 +60,52 @@ async def test_set_companies_approved_empty_list_is_a_noop(state):
 
 
 @pytest.mark.asyncio
+async def test_set_companies_decision_keeps_approved_for_contacts_in_lockstep(state):
+    a = await state.add_company(Company(name="A", domain="a.example"))
+    b = await state.add_company(Company(name="B", domain="b.example"))
+
+    await state.set_companies_decision([a], "proceed")
+    await state.set_companies_decision([b], "skip")
+
+    async def row(cid):
+        async with state._connect() as db:
+            async with db.execute(
+                "SELECT contact_decision, approved_for_contacts FROM companies WHERE id = ?",
+                (cid,),
+            ) as cur:
+                return await cur.fetchone()
+
+    assert await row(a) == ("proceed", 1)
+    assert await row(b) == ("skip", 0)
+
+    # Proceed, then skip the same company: approved_for_contacts must follow.
+    await state.set_companies_decision([a], "skip")
+    assert await row(a) == ("skip", 0)
+
+    # Back to pending explicitly (empty string), distinct from 'skip'.
+    await state.set_companies_decision([a], "")
+    assert await row(a) == ("", 0)
+
+
+@pytest.mark.asyncio
+async def test_set_companies_decision_rejects_an_unknown_value(state):
+    a = await state.add_company(Company(name="A", domain="a.example"))
+    with pytest.raises(ValueError):
+        await state.set_companies_decision([a], "maybe")
+
+
+@pytest.mark.asyncio
+async def test_set_companies_approved_true_sets_decision_proceed(state):
+    a = await state.add_company(Company(name="A", domain="a.example"))
+    await state.set_companies_approved([a], True)
+    async with state._connect() as db:
+        async with db.execute(
+            "SELECT contact_decision FROM companies WHERE id = ?", (a,)
+        ) as cur:
+            assert (await cur.fetchone())[0] == "proceed"
+
+
+@pytest.mark.asyncio
 async def test_companies_needing_prospects_only_returns_approved(state):
     approved = await state.add_company(Company(name="Approved", domain="approved.example"))
     not_approved = await state.add_company(Company(name="Unapproved", domain="unapproved.example"))

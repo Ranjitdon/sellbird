@@ -134,3 +134,37 @@ def test_approve_single_company_via_id_field(client):
     resp = client.post("/api/companies/approve", json={"id": "c1", "approved": True})
     assert resp.status_code == 200
     assert resp.json()["changed"] == 1
+
+
+def test_decision_proceed_and_skip_both_show_up_distinctly(client):
+    client.post("/api/companies/decision", json={"ids": ["c1"], "decision": "proceed"})
+    client.post("/api/companies/decision", json={"ids": ["c2"], "decision": "skip"})
+
+    rows = {r["id"]: r for r in client.get("/api/companies").json()}
+    assert rows["c1"]["contact_decision"] == "proceed"
+    assert rows["c1"]["approved_for_contacts"] == 1
+    assert rows["c2"]["contact_decision"] == "skip"
+    assert rows["c2"]["approved_for_contacts"] == 0
+    # Never decided: pending, not skipped — the two must stay distinguishable.
+    assert rows["c3"]["contact_decision"] == ""
+
+
+def test_decision_back_to_pending(client):
+    client.post("/api/companies/decision", json={"ids": ["c1"], "decision": "skip"})
+    resp = client.post("/api/companies/decision", json={"ids": ["c1"], "decision": ""})
+    assert resp.json() == {"success": True, "changed": 1, "decision": ""}
+    rows = {r["id"]: r for r in client.get("/api/companies").json()}
+    assert rows["c1"]["contact_decision"] == ""
+    assert rows["c1"]["approved_for_contacts"] == 0
+
+
+def test_decision_rejects_an_unknown_value(client):
+    resp = client.post("/api/companies/decision", json={"ids": ["c1"], "decision": "maybe"})
+    assert resp.status_code == 400
+    assert resp.json()["success"] is False
+
+
+def test_decision_with_no_ids_is_an_error(client):
+    resp = client.post("/api/companies/decision", json={"decision": "proceed"})
+    assert resp.status_code == 400
+    assert resp.json()["success"] is False
