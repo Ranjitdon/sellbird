@@ -2603,7 +2603,8 @@ function renderCompaniesPage(page) {
     '<th>Company</th>' +
     '<th title="Company fit, 0-100: sector, decision maker, reachability, buying signal. Hover a score for why.">Fit</th>' +
     '<th title="Hover a status for why the company was or wasn\'t contacted">Status</th>' +
-    '<th>Industry</th><th>Location</th><th class="num">Contacts</th><th>Added</th></tr></thead><tbody>';
+    '<th>Industry</th><th>Location</th><th class="num">Contacts</th>' +
+    '<th title="When this company was added to Sellbird (found or imported)">Added</th></tr></thead><tbody>';
   data.slice(start, start + COMPANIES_PER_PAGE).forEach((c, j) => {
     const i = start + j;
     const dec = companyDecision(c);
@@ -2628,7 +2629,7 @@ function renderCompaniesPage(page) {
       '<td>' + (c.industry ? '<span class="tag">' + escHtml(c.industry) + '</span>' : '') + '</td>' +
       '<td>' + escHtml(c.location) + '</td>' +
       '<td class="num">' + (c.contact_count || 0) + '</td>' +
-      '<td class="muted">' + relTime(c.created_at) + '</td></tr>';
+      '<td class="muted" title="' + escHtml(relTime(c.created_at)) + '">' + escHtml(formatDate(c.created_at)) + '</td></tr>';
   });
   const pager = pages > 1
     ? ' &nbsp; <button class="btn btn-ghost btn-sm" ' + (_companiesPage === 0 ? 'disabled ' : '') +
